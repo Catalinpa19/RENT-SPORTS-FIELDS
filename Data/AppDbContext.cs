@@ -18,6 +18,11 @@ public class AppDbContext : DbContext
     {
         base.OnModelCreating(modelBuilder);
 
+
+        modelBuilder.Entity<User>()
+            .HasIndex(u => u.Email)
+            .IsUnique();
+            
         modelBuilder.Entity<Field>()
             .Property(f => f.PricePerHour)
             .HasPrecision(10, 2);
