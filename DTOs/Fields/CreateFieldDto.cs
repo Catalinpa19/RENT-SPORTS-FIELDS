@@ -23,6 +23,4 @@ public class CreateFieldDto
     [Range(0.01, 100000)]
     public decimal PricePerHour { get; set; }
 
-    [Required]
-    public int OwnerId { get; set; }
 }

@@ -1,4 +1,6 @@
 
+using System.Security.Claims;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using SportBook.Api.Data;
@@ -18,13 +20,17 @@ public class FieldsController : ControllerBase
         _context = context;
     }
 
-    
+    private int GetCurrentUserId()
+    {
+        return int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
+    }
+
     [HttpGet]
+    [AllowAnonymous]
     public async Task<ActionResult<IEnumerable<FieldDto>>> GetFields()
     {
         var fields = await _context.Fields
             .AsNoTracking()
-            .Include(f => f.Owner)
             .Select(f => new FieldDto
             {
                 Id = f.Id,
@@ -41,13 +47,12 @@ public class FieldsController : ControllerBase
         return Ok(fields);
     }
 
-    
     [HttpGet("{id}")]
+    [AllowAnonymous]
     public async Task<ActionResult<FieldDto>> GetField(int id)
     {
         var field = await _context.Fields
             .AsNoTracking()
-            .Include(f => f.Owner)
             .Where(f => f.Id == id)
             .Select(f => new FieldDto
             {
@@ -68,25 +73,18 @@ public class FieldsController : ControllerBase
         return Ok(field);
     }
 
-    
     [HttpPost]
-    public async Task<ActionResult<FieldDto>> CreateField(
-        CreateFieldDto dto)
+    [Authorize(Roles = "Owner")]
+    public async Task<ActionResult<FieldDto>> CreateField(CreateFieldDto dto)
     {
-        var ownerExists = await _context.Users
-            .AnyAsync(u => u.Id == dto.OwnerId);
-
-        if (!ownerExists)
-            return BadRequest(new { message = "Owner does not exist." });
-
         var field = new Field
         {
-            Name = dto.Name,
+            Name = dto.Name.Trim(),
             Sport = dto.Sport,
-            Location = dto.Location,
-            Description = dto.Description,
+            Location = dto.Location.Trim(),
+            Description = dto.Description.Trim(),
             PricePerHour = dto.PricePerHour,
-            OwnerId = dto.OwnerId
+            OwnerId = GetCurrentUserId()
         };
 
         _context.Fields.Add(field);
@@ -94,7 +92,6 @@ public class FieldsController : ControllerBase
 
         var createdField = await _context.Fields
             .AsNoTracking()
-            .Include(f => f.Owner)
             .Where(f => f.Id == field.Id)
             .Select(f => new FieldDto
             {
@@ -115,21 +112,25 @@ public class FieldsController : ControllerBase
             createdField);
     }
 
-   
     [HttpPut("{id}")]
-    public async Task<IActionResult> UpdateField(
-        int id,
-        UpdateFieldDto dto)
+    [Authorize(Roles = "Owner,Admin")]
+    public async Task<IActionResult> UpdateField(int id, UpdateFieldDto dto)
     {
         var field = await _context.Fields.FindAsync(id);
 
         if (field == null)
             return NotFound(new { message = "Field not found." });
 
-        field.Name = dto.Name;
+        var isAdmin = User.IsInRole("Admin");
+        var isOwner = field.OwnerId == GetCurrentUserId();
+
+        if (!isAdmin && !isOwner)
+            return Forbid();
+
+        field.Name = dto.Name.Trim();
         field.Sport = dto.Sport;
-        field.Location = dto.Location;
-        field.Description = dto.Description;
+        field.Location = dto.Location.Trim();
+        field.Description = dto.Description.Trim();
         field.PricePerHour = dto.PricePerHour;
 
         await _context.SaveChangesAsync();
@@ -137,8 +138,8 @@ public class FieldsController : ControllerBase
         return NoContent();
     }
 
-    
     [HttpDelete("{id}")]
+    [Authorize(Roles = "Owner,Admin")]
     public async Task<IActionResult> DeleteField(int id)
     {
         var field = await _context.Fields
@@ -148,13 +149,17 @@ public class FieldsController : ControllerBase
         if (field == null)
             return NotFound(new { message = "Field not found." });
 
+        var isAdmin = User.IsInRole("Admin");
+        var isOwner = field.OwnerId == GetCurrentUserId();
+
+        if (!isAdmin && !isOwner)
+            return Forbid();
+
         if (field.Bookings.Any())
-        {
             return Conflict(new
             {
                 message = "Cannot delete a field that has bookings."
             });
-        }
 
         _context.Fields.Remove(field);
         await _context.SaveChangesAsync();
