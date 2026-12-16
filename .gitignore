@@ -1,0 +1,23 @@
+
+# Build outputs
+bin/
+obj/
+
+# Frontend dependencies
+node_modules/
+
+# User-specific files
+.vs/
+*.user
+*.suo
+
+# Secrets and local configuration
+secrets.json
+.env
+.env.*
+
+# IDE files
+.idea/
+
+# Logs
+*.log
