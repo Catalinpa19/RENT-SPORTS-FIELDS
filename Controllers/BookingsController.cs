@@ -79,10 +79,10 @@ public class BookingsController : ControllerBase
         return Ok(booking);
     }
 
+        
     [HttpPost]
     [Authorize(Roles = "Customer")]
-    public async Task<ActionResult<BookingDto>> CreateBooking(
-        CreateBookingDto dto)
+    public async Task<ActionResult<BookingDto>> CreateBooking(CreateBookingDto dto)
     {
         if (dto.StartsAt >= dto.EndsAt)
             return BadRequest(new
@@ -96,6 +96,18 @@ public class BookingsController : ControllerBase
             {
                 message = "Booking dates must be provided in UTC."
             });
+
+        if (dto.StartsAt <= DateTime.UtcNow)
+            return BadRequest(new
+            {
+                message = "Bookings must start in the future."
+            });
+
+        await using var transaction =
+            await _context.Database.BeginTransactionAsync();
+
+        await _context.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT pg_advisory_xact_lock({dto.FieldId})");
 
         var fieldExists = await _context.Fields
             .AnyAsync(f => f.Id == dto.FieldId);
@@ -127,6 +139,8 @@ public class BookingsController : ControllerBase
 
         _context.Bookings.Add(booking);
         await _context.SaveChangesAsync();
+
+        await transaction.CommitAsync();
 
         var result = await ProjectBookings(
             _context.Bookings

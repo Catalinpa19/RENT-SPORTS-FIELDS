@@ -1,4 +1,5 @@
 
+using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -20,7 +21,6 @@ public class AdminController : ControllerBase
         _context = context;
     }
 
-    // GET: api/admin/users
     [HttpGet("users")]
     public async Task<ActionResult<IEnumerable<UserAdminDto>>> GetUsers()
     {
@@ -40,41 +40,64 @@ public class AdminController : ControllerBase
         return Ok(users);
     }
 
-    // PUT: api/admin/users/5/role
     [HttpPut("users/{id}/role")]
     public async Task<IActionResult> UpdateUserRole(
         int id,
         UpdateUserRoleDto dto)
     {
+        if (!Enum.IsDefined(typeof(UserRole), dto.Role))
+            return BadRequest(new { message = "Invalid user role." });
+
         var user = await _context.Users.FindAsync(id);
 
         if (user == null)
             return NotFound(new { message = "User not found." });
 
-        user.Role = dto.Role;
+        if (user.Role == UserRole.Admin && dto.Role != UserRole.Admin)
+        {
+            var adminCount = await _context.Users
+                .CountAsync(u => u.Role == UserRole.Admin);
 
+            if (adminCount <= 1)
+                return Conflict(new
+                {
+                    message = "The last administrator cannot be demoted."
+                });
+        }
+
+        user.Role = dto.Role;
         await _context.SaveChangesAsync();
 
         return NoContent();
     }
 
-    // GET: api/admin/statistics
     [HttpGet("statistics")]
     public async Task<IActionResult> GetStatistics()
     {
         var users = await _context.Users.CountAsync();
+        var customers = await _context.Users.CountAsync(
+            u => u.Role == UserRole.Customer);
+        var owners = await _context.Users.CountAsync(
+            u => u.Role == UserRole.Owner);
+        var admins = await _context.Users.CountAsync(
+            u => u.Role == UserRole.Admin);
         var fields = await _context.Fields.CountAsync();
         var bookings = await _context.Bookings.CountAsync();
-
-        var pendingBookings = await _context.Bookings
-            .CountAsync(b => b.Status == BookingStatus.Pending);
+        var pendingBookings = await _context.Bookings.CountAsync(
+            b => b.Status == BookingStatus.Pending);
+        var confirmedBookings = await _context.Bookings.CountAsync(
+            b => b.Status == BookingStatus.Confirmed);
 
         return Ok(new
         {
             users,
+            customers,
+            owners,
+            admins,
             fields,
             bookings,
-            pendingBookings
+            pendingBookings,
+            confirmedBookings
         });
     }
 }
