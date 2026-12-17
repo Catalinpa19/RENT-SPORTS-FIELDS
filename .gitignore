@@ -22,3 +22,7 @@ secrets.json
 # Logs
 *.log
 logs/
+uploads/
+artifacts/
+frontend/test-results/
+frontend/playwright-report/

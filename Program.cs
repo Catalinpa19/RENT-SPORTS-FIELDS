@@ -57,6 +57,20 @@ builder.Services.AddAuthentication(options =>
 })
 .AddJwtBearer(options =>
 {
+    options.Events = new JwtBearerEvents
+    {
+        OnTokenValidated = async context =>
+        {
+            var principal = context.Principal!;
+            var id = principal.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+            var db = context.HttpContext.RequestServices.GetRequiredService<AppDbContext>();
+            if (!int.TryParse(id, out var userId) ||
+                await db.Users.Where(u => u.Id == userId).Select(u => (UserRole?)u.Role)
+                    .SingleOrDefaultAsync(context.HttpContext.RequestAborted) is not { } role ||
+                !principal.IsInRole(role.ToString()))
+                context.Fail("Account or role changed.");
+        }
+    };
     options.TokenValidationParameters = new TokenValidationParameters
     {
         ValidateIssuer = true,
@@ -72,6 +86,7 @@ builder.Services.AddAuthentication(options =>
 });
 
 builder.Services.AddAuthorization();
+builder.Services.AddHsts(options => options.MaxAge = TimeSpan.FromDays(365));
 
 builder.Services.AddRateLimiter(options =>
 {
@@ -89,7 +104,7 @@ builder.Services.AddRateLimiter(options =>
                 {
                     PermitLimit = 100,
                     Window = TimeSpan.FromMinutes(1),
-                    SegmentsPerWindow = 6,
+                    SegmentsPerWindow = 60,
                     QueueLimit = 0,
                     AutoReplenishment = true
                 });
@@ -144,8 +159,19 @@ builder.Services.AddSwaggerGen(options =>
 
 var app = builder.Build();
 
+if (args.Contains("--seed-evaluation"))
+{
+    await EvaluationSeed.RunAsync(app.Services, app.Configuration);
+    return;
+}
+
 app.UseExceptionHandler();
-app.UseSerilogRequestLogging();
+app.UseSerilogRequestLogging(options =>
+{
+    options.MessageTemplate = "User {Actor} HTTP {RequestMethod} {RequestPath} responded {StatusCode} in {Elapsed:0.0000} ms";
+    options.EnrichDiagnosticContext = (log, context) =>
+        log.Set("Actor", context.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? "anonymous");
+});
 
 app.Use(async (context, next) =>
 {
@@ -161,7 +187,9 @@ app.Use(async (context, next) =>
     if (!app.Environment.IsDevelopment())
     {
         headers["Content-Security-Policy"] =
-            "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
+            context.Request.Path.StartsWithSegments("/api")
+            ? "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+            : "default-src 'self'; base-uri 'self'; frame-ancestors 'none'; object-src 'none'; form-action 'self'; script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self' https://challenges.cloudflare.com";
     }
 
     await next();
@@ -187,7 +215,27 @@ app.UseCors("Frontend");
 app.UseAuthentication();
 app.UseAuthorization();
 
+// Bearer tokens are sent explicitly. Reject cross-site form posts before MVC.
+app.Use(async (context, next) =>
+{
+    if (context.Request.Headers["Sec-Fetch-Site"] == "cross-site" &&
+        !HttpMethods.IsGet(context.Request.Method) && !HttpMethods.IsOptions(context.Request.Method) &&
+        !allowedOrigins.Contains(context.Request.Headers.Origin.ToString()))
+    {
+        context.Response.StatusCode = StatusCodes.Status403Forbidden;
+        return;
+    }
+    await next();
+});
+
 app.MapControllers();
+if (Directory.Exists(app.Environment.WebRootPath))
+{
+    app.UseDefaultFiles();
+    app.UseStaticFiles();
+    app.MapFallback("/api/{**path}", () => Results.NotFound());
+    app.MapFallbackToFile("index.html");
+}
 
 try
 {

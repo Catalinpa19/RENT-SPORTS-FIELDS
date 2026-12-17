@@ -1,9 +1,10 @@
-﻿
+
 <Project Sdk="Microsoft.NET.Sdk.Web">
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
+    <DefaultItemExcludes>$(DefaultItemExcludes);artifacts/**;frontend/**;uploads/**;logs/**</DefaultItemExcludes>
     <UserSecretsId>911b4f49-3106-477d-8d7e-2d71eed99139</UserSecretsId>
   </PropertyGroup>
 
@@ -23,6 +24,18 @@
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.0" />
     <PackageReference Include="Serilog.AspNetCore" Version="11.0.1" />
     <PackageReference Include="Serilog.Sinks.File" Version="8.0.0" />
+    <PackageReference Include="SkiaSharp" Version="3.119.4" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="3.119.4" />
+    <PackageReference Include="Stripe.net" Version="53.2.1" />
+    <PackageReference Include="System.Security.Cryptography.Pkcs" Version="10.0.16" />
     <PackageReference Include="Swashbuckle.AspNetCore" Version="11.0.1" />
+    <PackageReference Include="System.Text.Json" Version="11.0.1" />
   </ItemGroup>
+  <Target Name="PublishSportBookUI" AfterTargets="Publish" Condition="'$(IncludeFrontend)' == 'true'">
+    <Exec WorkingDirectory="frontend" Command="npm run build" />
+    <ItemGroup>
+      <FrontendFiles Include="frontend/dist/**/*" Exclude="frontend/dist/.htaccess" />
+    </ItemGroup>
+    <Copy SourceFiles="@(FrontendFiles)" DestinationFolder="$(PublishDir)wwwroot/%(RecursiveDir)" />
+  </Target>
 </Project>

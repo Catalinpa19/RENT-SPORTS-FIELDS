@@ -1,4 +1,5 @@
-export const demo = import.meta.env.VITE_DEMO === "true";
+export const demo =
+  import.meta.env.MODE === "pages" || import.meta.env.VITE_DEMO === "true";
 export const key = demo ? "demo-session" : "sportbook-session";
 export function session() {
   const user = JSON.parse(sessionStorage.getItem(key));
@@ -15,10 +16,13 @@ export async function api(path, method = "GET", body) {
     res = await fetch(base + "/api/" + path, {
       method,
       headers: {
-        ...(body && { "Content-Type": "application/json" }),
+        ...(body &&
+          !(body instanceof FormData) && {
+            "Content-Type": "application/json",
+          }),
         ...(token && { Authorization: "Bearer " + token }),
       },
-      body: JSON.stringify(body),
+      body: body instanceof FormData ? body : JSON.stringify(body),
       signal: AbortSignal.timeout(15000),
     });
   } catch {

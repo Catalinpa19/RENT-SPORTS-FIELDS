@@ -10,7 +10,7 @@ namespace SportBook.Api.Controllers;
 [Authorize(Roles = "Owner,Admin")]
 public class UploadsController : ControllerBase
 {
-    private const long MaxFileSize = 12 * 1024 * 1024;
+    private const long MaxFileSize = ImageFilter.MaxBytes;
 
     private readonly IWebHostEnvironment _environment;
 
@@ -20,7 +20,7 @@ public class UploadsController : ControllerBase
     }
 
     [HttpPost]
-    [RequestSizeLimit(MaxFileSize)]
+    [RequestSizeLimit(MaxFileSize + 65536)]
     [RequestFormLimits(MultipartBodyLengthLimit = MaxFileSize)]
     public async Task<IActionResult> Upload(
         IFormFile file,
@@ -44,61 +44,10 @@ public class UploadsController : ControllerBase
 
         var extension = Path.GetExtension(file.FileName).ToLowerInvariant();
 
-        var allowedExtensions = new[]
-        {
-            ".pdf",
-            ".jpg",
-            ".jpeg",
-            ".png"
-        };
-
-        if (!allowedExtensions.Contains(extension))
-        {
-            return BadRequest(new
-            {
-                message = "This file extension is not allowed."
-            });
-        }
-
-        await using var memoryStream = new MemoryStream();
-
-        await file.CopyToAsync(memoryStream, cancellationToken);
-
-        var content = memoryStream.ToArray();
-
-        var isValid = extension switch
-        {
-            ".jpg" or ".jpeg" =>
-                content.Length >= 3 &&
-                content[0] == 0xFF &&
-                content[1] == 0xD8 &&
-                content[2] == 0xFF,
-
-            ".png" =>
-                content.Length >= 8 &&
-                content[0] == 0x89 &&
-                content[1] == 0x50 &&
-                content[2] == 0x4E &&
-                content[3] == 0x47 &&
-                content[4] == 0x0D &&
-                content[5] == 0x0A &&
-                content[6] == 0x1A &&
-                content[7] == 0x0A,
-
-            ".pdf" =>
-                content.Length >= 5 &&
-                System.Text.Encoding.ASCII.GetString(content, 0, 5) == "%PDF-",
-
-            _ => false
-        };
-
-        if (!isValid)
-        {
-            return BadRequest(new
-            {
-                message = "The file content does not match its extension."
-            });
-        }
+        using var input = file.OpenReadStream();
+        var content = ImageFilter.Clean(input, extension);
+        if (content == null)
+            return BadRequest(new { message = "Imagine JPG sau PNG invalidă. Limita este de 12 megapixeli." });
 
         var uploadDirectory = Path.Combine(
             _environment.ContentRootPath,
@@ -106,7 +55,7 @@ public class UploadsController : ControllerBase
 
         Directory.CreateDirectory(uploadDirectory);
 
-        var fileName = $"{Guid.NewGuid():N}{extension}";
+        var fileName = $"{Guid.NewGuid():N}.jpg";
         var filePath = Path.Combine(uploadDirectory, fileName);
 
         await System.IO.File.WriteAllBytesAsync(
@@ -118,7 +67,7 @@ public class UploadsController : ControllerBase
         {
             message = "File uploaded successfully.",
             fileName,
-            size = file.Length
+            size = content.Length
         });
     }
 }

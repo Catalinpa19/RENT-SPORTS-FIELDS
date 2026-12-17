@@ -1,3 +1,4 @@
+import { HashRouter } from "react-router-dom";
 import React from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -23,6 +24,7 @@ const restricted = [
   ["/owner/fields", "Owner", MyFields],
   ["/owner/bookings", "Owner", Bookings],
   ["/admin", "Admin", Dashboard],
+  ["/admin/fields", "Admin", MyFields],
   ["/admin/bookings", "Admin", Bookings],
 ];
 function App() {
@@ -57,10 +59,11 @@ function App() {
     </Layout>
   );
 }
+const Router = import.meta.env.MODE === "pages" ? HashRouter : BrowserRouter;
 createRoot(document.getElementById("root")).render(
-  <BrowserRouter>
+  <Router>
     <AuthProvider>
       <App />
     </AuthProvider>
-  </BrowserRouter>,
+  </Router>,
 );
