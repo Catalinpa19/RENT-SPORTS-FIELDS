@@ -2,6 +2,7 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Text;
+using System.Text.Json;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -19,26 +20,41 @@ public class AuthController : ControllerBase
     private readonly AppDbContext _context;
     private readonly IPasswordHasher<User> _passwordHasher;
     private readonly IConfiguration _configuration;
+    private readonly IHttpClientFactory _httpClientFactory;
 
     public AuthController(
         AppDbContext context,
         IPasswordHasher<User> passwordHasher,
-        IConfiguration configuration)
+        IConfiguration configuration,
+        IHttpClientFactory httpClientFactory)
     {
         _context = context;
         _passwordHasher = passwordHasher;
         _configuration = configuration;
+        _httpClientFactory = httpClientFactory;
     }
 
-    // POST: api/auth/register
     [HttpPost("register")]
     public async Task<ActionResult<AuthResponseDto>> Register(
-        RegisterDto dto)
+        RegisterDto dto,
+        CancellationToken cancellationToken)
     {
+        var captchaValid = await VerifyCaptcha(
+            dto.CaptchaToken,
+            cancellationToken);
+
+        if (!captchaValid)
+        {
+            return BadRequest(new
+            {
+                message = "CAPTCHA verification failed."
+            });
+        }
+
         var email = dto.Email.Trim().ToLowerInvariant();
 
         var emailExists = await _context.Users
-            .AnyAsync(u => u.Email == email);
+            .AnyAsync(u => u.Email == email, cancellationToken);
 
         if (emailExists)
         {
@@ -61,20 +77,34 @@ public class AuthController : ControllerBase
             dto.Password);
 
         _context.Users.Add(user);
-        await _context.SaveChangesAsync();
+        await _context.SaveChangesAsync(cancellationToken);
 
         return Ok(GenerateToken(user));
     }
 
-    // POST: api/auth/login
     [HttpPost("login")]
     public async Task<ActionResult<AuthResponseDto>> Login(
-        LoginDto dto)
+        LoginDto dto,
+        CancellationToken cancellationToken)
     {
+        var captchaValid = await VerifyCaptcha(
+            dto.CaptchaToken,
+            cancellationToken);
+
+        if (!captchaValid)
+        {
+            return BadRequest(new
+            {
+                message = "CAPTCHA verification failed."
+            });
+        }
+
         var email = dto.Email.Trim().ToLowerInvariant();
 
         var user = await _context.Users
-            .FirstOrDefaultAsync(u => u.Email == email);
+            .FirstOrDefaultAsync(
+                u => u.Email == email,
+                cancellationToken);
 
         if (user == null)
         {
@@ -103,10 +133,52 @@ public class AuthController : ControllerBase
                 user,
                 dto.Password);
 
-            await _context.SaveChangesAsync();
+            await _context.SaveChangesAsync(cancellationToken);
         }
 
         return Ok(GenerateToken(user));
+    }
+
+    private async Task<bool> VerifyCaptcha(
+        string token,
+        CancellationToken cancellationToken)
+    {
+        var secret = _configuration["Captcha:SecretKey"];
+
+        if (string.IsNullOrWhiteSpace(secret) ||
+            string.IsNullOrWhiteSpace(token))
+        {
+            return false;
+        }
+
+        var client = _httpClientFactory.CreateClient();
+
+        using var content = new FormUrlEncodedContent(
+            new Dictionary<string, string>
+            {
+                ["secret"] = secret,
+                ["response"] = token
+            });
+
+        using var response = await client.PostAsync(
+            "https://challenges.cloudflare.com/turnstile/v0/siteverify",
+            content,
+            cancellationToken);
+
+        if (!response.IsSuccessStatusCode)
+            return false;
+
+        await using var stream = await response.Content.ReadAsStreamAsync(
+            cancellationToken);
+
+        using var document = await JsonDocument.ParseAsync(
+            stream,
+            cancellationToken: cancellationToken);
+
+        return document.RootElement.TryGetProperty(
+            "success",
+            out var success) &&
+            success.ValueKind == JsonValueKind.True;
     }
 
     private AuthResponseDto GenerateToken(User user)
