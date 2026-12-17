@@ -1,11 +1,11 @@
 
-using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using SportBook.Api.Data;
 using SportBook.Api.DTOs.Fields;
 using SportBook.Api.Models;
+using SportBook.Api.Services;
 
 namespace SportBook.Api.Controllers;
 
@@ -14,15 +14,12 @@ namespace SportBook.Api.Controllers;
 public class FieldsController : ControllerBase
 {
     private readonly AppDbContext _context;
+    private readonly ICurrentUserService _currentUser;
 
-    public FieldsController(AppDbContext context)
+    public FieldsController(AppDbContext context, ICurrentUserService currentUser)
     {
         _context = context;
-    }
-
-    private int GetCurrentUserId()
-    {
-        return int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
+        _currentUser = currentUser;
     }
 
     [HttpGet]
@@ -84,7 +81,7 @@ public class FieldsController : ControllerBase
             Location = dto.Location.Trim(),
             Description = dto.Description.Trim(),
             PricePerHour = dto.PricePerHour,
-            OwnerId = GetCurrentUserId()
+            OwnerId = _currentUser.UserId
         };
 
         _context.Fields.Add(field);
@@ -121,8 +118,8 @@ public class FieldsController : ControllerBase
         if (field == null)
             return NotFound(new { message = "Field not found." });
 
-        var isAdmin = User.IsInRole("Admin");
-        var isOwner = field.OwnerId == GetCurrentUserId();
+        var isAdmin = _currentUser.IsInRole("Admin");
+        var isOwner = field.OwnerId == _currentUser.UserId;
 
         if (!isAdmin && !isOwner)
             return Forbid();
@@ -149,8 +146,8 @@ public class FieldsController : ControllerBase
         if (field == null)
             return NotFound(new { message = "Field not found." });
 
-        var isAdmin = User.IsInRole("Admin");
-        var isOwner = field.OwnerId == GetCurrentUserId();
+        var isAdmin = _currentUser.IsInRole("Admin");
+        var isOwner = field.OwnerId == _currentUser.UserId;
 
         if (!isAdmin && !isOwner)
             return Forbid();

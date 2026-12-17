@@ -1,11 +1,11 @@
 
-using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using SportBook.Api.Data;
 using SportBook.Api.DTOs.Bookings;
 using SportBook.Api.Models;
+using SportBook.Api.Services;
 
 namespace SportBook.Api.Controllers;
 
@@ -15,21 +15,22 @@ namespace SportBook.Api.Controllers;
 public class BookingsController : ControllerBase
 {
     private readonly AppDbContext _context;
+    private readonly ICurrentUserService _currentUser;
 
-    public BookingsController(AppDbContext context)
+    public BookingsController(AppDbContext context, ICurrentUserService currentUser)
     {
         _context = context;
+        _currentUser = currentUser;
     }
 
-    private int CurrentUserId =>
-        int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
+    private int CurrentUserId => _currentUser.UserId;
 
     private IQueryable<Booking> AccessibleBookings()
     {
-        if (User.IsInRole("Admin"))
+        if (_currentUser.IsInRole("Admin"))
             return _context.Bookings;
 
-        if (User.IsInRole("Owner"))
+        if (_currentUser.IsInRole("Owner"))
             return _context.Bookings.Where(
                 b => b.Field.OwnerId == CurrentUserId);
 
@@ -79,7 +80,6 @@ public class BookingsController : ControllerBase
         return Ok(booking);
     }
 
-        
     [HttpPost]
     [Authorize(Roles = "Customer")]
     public async Task<ActionResult<BookingDto>> CreateBooking(CreateBookingDto dto)
@@ -154,11 +154,13 @@ public class BookingsController : ControllerBase
             result);
     }
 
-    
     [HttpPut("{id}/confirm")]
     [Authorize(Roles = "Owner,Admin")]
     public async Task<IActionResult> ConfirmBooking(int id)
     {
+        await using var transaction =
+            await _context.Database.BeginTransactionAsync();
+
         var booking = await _context.Bookings
             .Include(b => b.Field)
             .FirstOrDefaultAsync(b => b.Id == id);
@@ -166,7 +168,13 @@ public class BookingsController : ControllerBase
         if (booking == null)
             return NotFound(new { message = "Booking not found." });
 
-        if (User.IsInRole("Owner") &&
+        await _context.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT pg_advisory_xact_lock({booking.FieldId})");
+
+        await _context.Entry(booking).ReloadAsync();
+        await _context.Entry(booking).Reference(b => b.Field).LoadAsync();
+
+        if (_currentUser.IsInRole("Owner") &&
             booking.Field.OwnerId != CurrentUserId)
             return Forbid();
 
@@ -191,11 +199,11 @@ public class BookingsController : ControllerBase
 
         booking.Status = BookingStatus.Confirmed;
         await _context.SaveChangesAsync();
+        await transaction.CommitAsync();
 
         return NoContent();
     }
 
-    
     [HttpPut("{id}/reject")]
     [Authorize(Roles = "Owner,Admin")]
     public async Task<IActionResult> RejectBooking(int id)
@@ -207,7 +215,7 @@ public class BookingsController : ControllerBase
         if (booking == null)
             return NotFound(new { message = "Booking not found." });
 
-        if (User.IsInRole("Owner") &&
+        if (_currentUser.IsInRole("Owner") &&
             booking.Field.OwnerId != CurrentUserId)
             return Forbid();
 
@@ -232,7 +240,7 @@ public class BookingsController : ControllerBase
         if (booking == null)
             return NotFound(new { message = "Booking not found." });
 
-        if (User.IsInRole("Customer") &&
+        if (_currentUser.IsInRole("Customer") &&
             booking.CustomerId != CurrentUserId)
             return Forbid();
 
