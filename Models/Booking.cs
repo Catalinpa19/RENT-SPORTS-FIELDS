@@ -16,4 +16,7 @@ public class Booking
     public BookingStatus Status { get; set; }
 
     public string? Notes { get; set; }
+    public string? CheckoutId { get; set; }
+    public long? AmountBani { get; set; }
+    public DateTime? PaidAt { get; set; }
 }

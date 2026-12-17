@@ -17,6 +17,11 @@ public class AppDbContext : DbContext
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
+        modelBuilder.Entity<User>().Property(u => u.OwnerRequest).IsConcurrencyToken();
+        modelBuilder.Entity<User>().Property(u => u.Role).IsConcurrencyToken();
+        modelBuilder.Entity<Booking>().HasIndex(b => b.CheckoutId).IsUnique();
+        modelBuilder.Entity<Booking>().Property(b => b.Status).IsConcurrencyToken();
+        modelBuilder.Entity<Booking>().Property(b => b.CheckoutId).IsConcurrencyToken();
 
 
         modelBuilder.Entity<User>()

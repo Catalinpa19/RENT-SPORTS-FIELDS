@@ -19,4 +19,7 @@ public class BookingDto
     public BookingStatus Status { get; set; }
 
     public string? Notes { get; set; }
+    public bool Paid { get; set; }
+    public bool CheckoutPending { get; set; }
+    public long? AmountBani { get; set; }
 }

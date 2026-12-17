@@ -53,6 +53,9 @@ public class BookingsController : ControllerBase
             StartsAt = b.StartsAt,
             EndsAt = b.EndsAt,
             Status = b.Status,
+            Paid = b.PaidAt != null,
+            CheckoutPending = b.CheckoutId != null && b.PaidAt == null,
+            AmountBani = b.AmountBani,
             Notes = b.Notes
         });
     }
@@ -65,6 +68,20 @@ public class BookingsController : ControllerBase
             .ToListAsync();
 
         return Ok(bookings);
+    }
+
+    [AllowAnonymous]
+    [HttpGet("availability")]
+    public async Task<IActionResult> Availability(int fieldId, DateTime from, DateTime to, CancellationToken ct)
+    {
+        if (fieldId <= 0 || !BookingRules.UsesUtc(from, to) || to <= from || to - from > TimeSpan.FromHours(26))
+            return BadRequest(new { message = "Interval invalid." });
+        var busy = await _context.Bookings.AsNoTracking()
+            .Where(b => b.FieldId == fieldId && b.Status != BookingStatus.Cancelled &&
+                b.StartsAt < to && b.EndsAt > from)
+            .OrderBy(b => b.StartsAt)
+            .Select(b => new { b.StartsAt, b.EndsAt }).ToListAsync(ct);
+        return Ok(busy);
     }
 
     [HttpGet("{id}")]
@@ -224,6 +241,7 @@ public class BookingsController : ControllerBase
         }
 
         booking.Status = BookingStatus.Confirmed;
+        booking.AmountBani = PaymentRules.Price(booking);
 
         await _context.SaveChangesAsync();
         await transaction.CommitAsync();
@@ -287,6 +305,9 @@ public class BookingsController : ControllerBase
         {
             return Forbid();
         }
+
+        if (booking.CheckoutId != null)
+            return Conflict(new { message = "Verifică plata înainte de anulare. Rezervările plătite necesită rambursare." });
 
         if (booking.Status == BookingStatus.Cancelled)
         {
