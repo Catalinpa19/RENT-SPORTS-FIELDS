@@ -1,0 +1,99 @@
+.reserve-link {
+  color: var(--green);
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.schedule h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.day-picker {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 8px;
+}
+.day-picker button {
+  padding: 10px;
+}
+.schedule form {
+  margin-top: 20px;
+}
+.schedule p {
+  font-size: 14px;
+}
+.schedule .occupied {
+  margin: 12px 0 6px;
+  font-weight: 700;
+}
+.blocked-time {
+  display: inline-flex;
+  background: #ffede8;
+  color: #8a3525;
+  border-radius: 8px;
+  padding: 5px 8px;
+  font-size: 13px;
+  font-weight: 750;
+  margin: 0 6px 6px 0;
+}
+.slots {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 7px;
+  margin: 12px 0;
+}
+.slots button {
+  font-variant-numeric: tabular-nums;
+  font-size: 14px;
+  background: #edf6ef;
+  color: #075c45;
+  padding: 10px 0;
+  border-radius: 9px;
+}
+.slots button:not(:disabled):hover,
+.slots [aria-pressed="true"]:not(:disabled) {
+  background: var(--green);
+  color: white;
+}
+.slots button:disabled,
+.day-picker button:disabled {
+  background: #f3f5f4;
+  color: #66736c;
+  cursor: not-allowed;
+  opacity: 1;
+  transform: none;
+}
+.slots .blocked:disabled {
+  text-decoration: line-through;
+  background: #ffede8;
+  color: #8a3525;
+}
+.schedule small {
+  color: #586965;
+}
+.schedule > a {
+  margin-top: 16px;
+}
+.details > *,
+.schedule,
+.times > * {
+  min-width: 0;
+}
+.scroll select {
+  min-width: 155px;
+}
+@media (min-width: 851px) {
+  .details {
+    grid-template-columns: minmax(0, 1.4fr) minmax(370px, 1fr);
+  }
+}
+@media (max-width: 450px) {
+  .slots button {
+    font-size: 13px;
+  }
+  .day-picker input {
+    padding: 9px 5px;
+  }
+}

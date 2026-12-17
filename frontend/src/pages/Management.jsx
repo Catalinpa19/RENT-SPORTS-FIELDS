@@ -1,3 +1,5 @@
+import { Upload } from "../components/Upload";
+import { demo } from "../services/api";
 import React, { useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { Data, useAction } from "../hooks/data";
@@ -10,6 +12,53 @@ const inventory = () => Promise.all([fieldService.all(), bookingService.all()]);
 function BookingRows({ items, fields, reload, notify }) {
   const { run, busy, message } = useAction();
   const [filter, set] = useState("");
+  const { user } = useAuth();
+  function decide(id, yes) {
+    if (!yes && !confirm("Respingi rezervarea?")) return;
+    run(async () => {
+      await bookingService.decide(id, yes);
+      notify(yes ? "Rezervare confirmată." : "Rezervare respinsă.");
+      reload();
+    });
+  }
+  function pay(id, verify = false) {
+    run(async () => {
+      const result = await bookingService.checkout(id);
+      if (
+        result.url &&
+        !verify &&
+        new URL(result.url).origin === "https://checkout.stripe.com"
+      ) {
+        window.location.assign(result.url);
+        return;
+      }
+      notify(
+        result.paid
+          ? "Plata a fost verificată."
+          : result.url
+            ? "Plata este încă în curs."
+            : "Sesiunea de plată a expirat.",
+      );
+      reload();
+    });
+  }
+  React.useEffect(() => {
+    const id = Number(
+      new URLSearchParams(window.location.search).get("verify"),
+    );
+    if (
+      !demo &&
+      user.role === "Customer" &&
+      items.some((b) => b.id === id && b.checkoutPending)
+    ) {
+      window.history.replaceState(
+        window.history.state,
+        "",
+        window.location.pathname,
+      );
+      pay(id, true);
+    }
+  }, []);
   const shown = items.filter((b) => !filter || b.status === filter);
   function cancel(id) {
     if (confirm("Anulezi rezervarea?"))
@@ -52,15 +101,46 @@ function BookingRows({ items, fields, reload, notify }) {
             {b.notes && <p>{b.notes}</p>}
           </div>
           <strong>{statuses[b.status]}</strong>
-          {b.status !== "Cancelled" && Date.parse(b.startsAt) > Date.now() && (
-            <button
-              className="light"
-              disabled={busy}
-              onClick={() => cancel(b.id)}
-            >
-              Anulează
-            </button>
+          {b.amountBani != null && <span>{money(b.amountBani / 100)}</span>}
+          {b.paid && <strong>Plătită</strong>}
+          {!demo &&
+            !b.paid &&
+            user.role === "Customer" &&
+            b.status === "Confirmed" &&
+            (b.checkoutPending || Date.parse(b.startsAt) > Date.now()) && (
+              <button disabled={busy} onClick={() => pay(b.id)}>
+                {b.checkoutPending
+                  ? "Verifică sau continuă plata"
+                  : "Plătește cu Stripe"}
+              </button>
+            )}
+          {user.role !== "Customer" && b.status === "Pending" && (
+            <div className="actions">
+              <button disabled={busy} onClick={() => decide(b.id, true)}>
+                Confirmă
+              </button>
+              <button
+                disabled={busy}
+                className="light"
+                onClick={() => decide(b.id, false)}
+              >
+                Respinge
+              </button>
+            </div>
           )}
+          {user.role !== "Owner" &&
+            !b.paid &&
+            !b.checkoutPending &&
+            b.status !== "Cancelled" &&
+            Date.parse(b.startsAt) > Date.now() && (
+              <button
+                className="light"
+                disabled={busy}
+                onClick={() => cancel(b.id)}
+              >
+                Anulează
+              </button>
+            )}
         </div>
       ))}
     </>
@@ -91,9 +171,32 @@ export function Bookings() {
 }
 function Users() {
   const [query, set] = useState("");
+  const { user } = useAuth();
+  const { run, busy, message } = useAction();
+  const [notice, notify] = useState("");
+  function apply(u, role, review, reload) {
+    const action = review
+      ? role === "Owner"
+        ? "Aprobi cererea"
+        : "Respingi cererea"
+      : "Atribui rolul de " + roles[role];
+    if (!confirm(action + " pentru " + u.email + "?")) return;
+    notify("");
+    run(async () => {
+      await adminService.setRole(u.userId, role, review);
+      notify(
+        review && role === "Customer"
+          ? "Cerere respinsă."
+          : "Rol actualizat. Utilizatorul trebuie să se autentifice din nou.",
+      );
+      reload();
+    });
+  }
   return (
     <section className="panel">
       <h2>Utilizatori</h2>
+      {notice && <p role="status">{notice}</p>}
+      {message}
       <label>
         Caută după nume sau email
         <input
@@ -103,7 +206,7 @@ function Users() {
         />
       </label>
       <Data load={adminService.users}>
-        {(users) => {
+        {(users, reload) => {
           if (!users)
             return (
               <p>
@@ -111,11 +214,18 @@ function Users() {
                 serviciului de administrare.
               </p>
             );
-          const results = users.filter((u) =>
-            (u.firstName + " " + u.lastName + " " + u.email)
-              .toLowerCase()
-              .includes(query.toLowerCase()),
-          );
+          const results = users
+            .slice()
+            .sort(
+              (a, b) =>
+                Number(b.ownerRequest === "Pending") -
+                Number(a.ownerRequest === "Pending"),
+            )
+            .filter((u) =>
+              (u.firstName + " " + u.lastName + " " + u.email)
+                .toLowerCase()
+                .includes(query.toLowerCase()),
+            );
           return results.length ? (
             <div className="scroll">
               <table>
@@ -124,6 +234,7 @@ function Users() {
                     <th>Nume</th>
                     <th>Email</th>
                     <th>Rol</th>
+                    <th>Administrare</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -134,6 +245,49 @@ function Users() {
                       </td>
                       <td>{u.email}</td>
                       <td>{roles[u.role]}</td>
+                      <td>
+                        {u.userId === user.userId ? (
+                          "Contul tău"
+                        ) : demo && u.userId <= 3 ? (
+                          "Rol demo fix"
+                        ) : u.ownerRequest === "Pending" ? (
+                          <>
+                            <strong>Cerere de proprietar</strong>
+                            <div className="actions">
+                              <button
+                                disabled={busy}
+                                onClick={() => apply(u, "Owner", true, reload)}
+                              >
+                                Aprobă
+                              </button>
+                              <button
+                                disabled={busy}
+                                className="light"
+                                onClick={() =>
+                                  apply(u, "Customer", true, reload)
+                                }
+                              >
+                                Respinge
+                              </button>
+                            </div>
+                          </>
+                        ) : (
+                          <select
+                            aria-label={"Rol pentru " + u.email}
+                            value={u.role}
+                            disabled={busy}
+                            onChange={(e) =>
+                              apply(u, e.target.value, false, reload)
+                            }
+                          >
+                            {Object.entries(roles).map(([v, s]) => (
+                              <option key={v} value={v}>
+                                {s}
+                              </option>
+                            ))}
+                          </select>
+                        )}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -161,7 +315,10 @@ export function Dashboard() {
           const items = visibleBookings(bookings, own, user);
           return (
             <div className="grid">
-              <Link className="panel" to={admin ? "/fields" : "/owner/fields"}>
+              <Link
+                className="panel"
+                to={admin ? "/admin/fields" : "/owner/fields"}
+              >
                 <h2>{own.length}</h2>Terenuri
               </Link>
               <Link
@@ -178,6 +335,7 @@ export function Dashboard() {
           );
         }}
       </Data>
+      {!demo && <Upload />}
       {admin ? (
         <Users />
       ) : (
@@ -274,14 +432,21 @@ export function MyFields() {
   return (
     <>
       <div className="row">
-        <h1>Terenurile mele</h1>
-        {!field && <button onClick={() => edit({})}>Adaugă teren</button>}
+        <h1>
+          {user.role === "Admin" ? "Toate terenurile" : "Terenurile mele"}
+        </h1>
+        {!field && user.role === "Owner" && (
+          <button onClick={() => edit({})}>Adaugă teren</button>
+        )}
       </div>
       {notice && <p role="status">{notice}</p>}
       {message}
       <Data load={fieldService.all}>
         {(fields, reload) => {
-          const own = fields.filter((f) => f.ownerId === user.userId);
+          const own =
+            user.role === "Admin"
+              ? fields
+              : fields.filter((f) => f.ownerId === user.userId);
           function saved(msg) {
             edit(null);
             notify(msg);

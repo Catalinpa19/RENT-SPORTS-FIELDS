@@ -1,4 +1,34 @@
 import { test, expect } from "@playwright/test";
+test("owner application, approval and sign-in with the new role", async ({
+  page: p,
+}) => {
+  p.on("dialog", (dialog) => dialog.accept());
+  await p.goto("/register");
+  await p.getByLabel("Tip de cont").selectOption("owner");
+  for (const [name, value] of Object.entries({
+    firstName: "Test",
+    lastName: "Owner",
+    email: "new@example.test",
+    password: "example123",
+  }))
+    await p.locator("[name=" + name + "]").fill(value);
+  await p.locator("form button").click();
+  await expect(p.getByRole("status")).toContainText("așteaptă aprobarea");
+  await p.getByLabel("Deconectare").click();
+  await p.goto("/login");
+  await p.getByRole("button", { name: "Administrator" }).click();
+  const row = p.locator("tr").filter({ hasText: "new@example.test" });
+  await row.getByText("Aprobă", { exact: true }).click();
+  await expect(row.locator("select")).toHaveValue("Owner");
+  await p.getByLabel("Deconectare").click();
+  await p.goto("/login");
+  await p.locator("[name=email]").fill("new@example.test");
+  await p.locator("[name=password]").fill("example123");
+  await p.locator("form button").click();
+  await expect(
+    p.getByRole("heading", { name: "Panou proprietar" }),
+  ).toBeVisible();
+});
 test("mobile search, registration, booking, conflict and cancellation", async ({
   page: p,
 }) => {
@@ -24,14 +54,22 @@ test("mobile search, registration, booking, conflict and cancellation", async ({
     await p.locator("form button").click();
   }
   await reserve();
-  await expect(p.getByText("Rezervarea a fost trimisă.")).toBeVisible();
+  await expect(p.getByText(/Rezervarea a fost trimisă/)).toBeVisible();
   await p.goto("/fields/2");
-  await reserve();
+  await p.locator("[name=date]").fill("2099-12-01");
   await expect(p.getByRole("alert")).toContainText("ocupat");
+  await expect(
+    p.locator(".slots button").filter({ hasText: "18:00" }),
+  ).toBeDisabled();
   await p.goto("/bookings");
   p.on("dialog", (d) => d.accept());
   await p.getByText("Anulează", { exact: true }).click();
   await expect(p.getByText("Anulată", { exact: true }).last()).toBeVisible();
+  await p.goto("/fields/2");
+  await p.locator("[name=date]").fill("2099-12-01");
+  await expect(
+    p.locator(".slots button").filter({ hasText: "18:00" }),
+  ).toBeEnabled();
   await p.goto("/admin");
   await expect(p.getByText(/Acces restricționat/)).toBeVisible();
 });
@@ -66,9 +104,21 @@ test("API login, bearer, booking payload, conflict and expired session", async (
   page: p,
 }) => {
   let request;
+  await p.route("https://challenges.cloudflare.com/**", (route) =>
+    route.fulfill({
+      contentType: "application/javascript",
+      body: `window.turnstile={render(el,config){el.innerHTML='<input type="hidden" name="'+config["response-field-name"]+'" value="test-token">';return 1},remove(){}}`,
+    }),
+  );
+
   await p.route("**/api/**", (route) => {
     const req = route.request();
-    if (req.url().endsWith("/Auth/login"))
+    if (req.url().includes("/Bookings/availability?"))
+      return route.fulfill({ json: [] });
+    if (
+      req.url().endsWith("/Auth/login") &&
+      req.postDataJSON().captchaToken === "test-token"
+    )
       return route.fulfill({
         json: {
           role: "Customer",
@@ -96,6 +146,7 @@ test("API login, bearer, booking payload, conflict and expired session", async (
   await p.goto("http://localhost:5183/fields/1");
   await p.locator("aside a").click();
   await p.locator("[name=email]").fill("test@example.test");
+  await p.locator("[name=captchaToken]").waitFor({ state: "attached" });
   await p.locator("[name=password]").fill("example123");
   await p.locator("form button").click();
   await p.locator("[name=date]").fill("2099-12-01");

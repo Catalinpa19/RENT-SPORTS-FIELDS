@@ -1,5 +1,7 @@
 namespace SportBook.Api.Models;
 
+public enum OwnerRequestState { None, Pending, Rejected }
+
 public enum UserRole
 {
     Customer,

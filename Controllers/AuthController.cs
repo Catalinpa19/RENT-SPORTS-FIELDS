@@ -1,6 +1,8 @@
 
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
+using Microsoft.AspNetCore.Authorization;
+using SportBook.Api.Services;
 using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Identity;
@@ -69,7 +71,8 @@ public class AuthController : ControllerBase
             FirstName = dto.FirstName.Trim(),
             LastName = dto.LastName.Trim(),
             Email = email,
-            Role = UserRole.Customer
+            Role = UserRole.Customer,
+            OwnerRequest = dto.RequestOwner ? OwnerRequestState.Pending : OwnerRequestState.None
         };
 
         user.PasswordHash = _passwordHasher.HashPassword(
@@ -139,6 +142,26 @@ public class AuthController : ControllerBase
         return Ok(GenerateToken(user));
     }
 
+    [Authorize(Roles = "Customer")]
+    [HttpPost("owner-request")]
+    public async Task<IActionResult> RequestOwner([FromServices] ICurrentUserService current)
+    {
+        var user = await _context.Users.SingleAsync(u => u.Id == current.UserId);
+        if (user.Role != UserRole.Customer) return Forbid();
+        user.OwnerRequest = OwnerRequestState.Pending;
+        await _context.SaveChangesAsync();
+        return NoContent();
+    }
+
+    [Authorize]
+    [HttpGet("owner-request")]
+    public async Task<IActionResult> OwnerRequest([FromServices] ICurrentUserService current)
+    {
+        var state = await _context.Users.Where(u => u.Id == current.UserId)
+            .Select(u => u.OwnerRequest).SingleAsync();
+        return Ok(new { ownerRequest = state.ToString() });
+    }
+
     private async Task<bool> VerifyCaptcha(
         string token,
         CancellationToken cancellationToken)
@@ -174,6 +197,12 @@ public class AuthController : ControllerBase
         using var document = await JsonDocument.ParseAsync(
             stream,
             cancellationToken: cancellationToken);
+
+        var expectedHost = _configuration["Captcha:Hostname"];
+        if (!string.IsNullOrWhiteSpace(expectedHost) &&
+            (!document.RootElement.TryGetProperty("hostname", out var hostname) ||
+             !string.Equals(hostname.GetString(), expectedHost, StringComparison.OrdinalIgnoreCase)))
+            return false;
 
         return document.RootElement.TryGetProperty(
             "success",
@@ -219,6 +248,7 @@ public class AuthController : ControllerBase
             LastName = user.LastName,
             Email = user.Email,
             Role = user.Role.ToString(),
+            OwnerRequest = user.OwnerRequest.ToString(),
             ExpiresAt = expiresAt
         };
     }

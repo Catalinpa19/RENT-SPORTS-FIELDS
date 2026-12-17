@@ -5,6 +5,7 @@ namespace SportBook.Api.DTOs.Auth;
 
 public class RegisterDto
 {
+    public bool RequestOwner { get; set; }
     [Required]
     [StringLength(50, MinimumLength = 2)]
     public string FirstName { get; set; } = string.Empty;

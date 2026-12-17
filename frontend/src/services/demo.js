@@ -75,7 +75,10 @@ function login({ digest, ...user }) {
   return { ...user, expiresAt: future(2), token: "local-demo" };
 }
 export const preview = (role) => login(accounts.find((a) => a.role === role));
-export async function authenticate({ password, ...profile }, register) {
+export async function authenticate(
+  { password, requestOwner, ...profile },
+  register,
+) {
   const found = db.accounts.find(
     (a) => a.email.toLowerCase() === profile.email.toLowerCase(),
   );
@@ -96,6 +99,7 @@ export async function authenticate({ password, ...profile }, register) {
     ...profile,
     digest,
     role: "Customer",
+    ownerRequest: requestOwner ? "Pending" : "None",
     userId: db.accounts.length + 1,
   };
   db.accounts.push(account);
@@ -103,6 +107,31 @@ export async function authenticate({ password, ...profile }, register) {
   return login(account);
 }
 export const users = () => db.accounts.map(({ digest, ...u }) => u);
+export function requestOwner() {
+  const account = db.accounts.find((u) => u.userId === session().userId);
+  account.ownerRequest = "Pending";
+  save();
+}
+export function changeRole(id, role, review) {
+  const user = db.accounts.find((u) => u.userId === id);
+  if (session().role !== "Admin" || id === session().userId || id <= 3)
+    throw Error("Contul demonstrativ are rol fix.");
+  if (user.role !== role && db.fields.some((f) => f.ownerId === id))
+    throw Error("Proprietarul are terenuri în administrare.");
+  if (
+    user.role !== role &&
+    db.bookings.some(
+      (b) =>
+        b.customerId === id &&
+        b.status !== "Cancelled" &&
+        Date.parse(b.endsAt) > Date.now(),
+    )
+  )
+    throw Error("Clientul are rezervări active.");
+  user.role = role;
+  user.ownerRequest = review && role === "Customer" ? "Rejected" : "None";
+  save();
+}
 export function list(name) {
   return structuredClone(db[name]);
 }

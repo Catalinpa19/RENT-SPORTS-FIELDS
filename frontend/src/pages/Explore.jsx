@@ -12,6 +12,7 @@ import {
 import { sports, matches, money } from "../domain";
 import { fieldService } from "../services/fieldService";
 import { Data } from "../hooks/data";
+import { useAuth } from "../context/Auth";
 export function Photo({ sport }) {
   return (
     <div
@@ -61,6 +62,7 @@ function SearchForm({ sport, location }) {
   );
 }
 function Card({ field: f }) {
+  const { user } = useAuth();
   return (
     <Link className="card" to={"/fields/" + f.id}>
       <Photo sport={f.sport} />
@@ -75,7 +77,12 @@ function Card({ field: f }) {
           <div>
             <strong>{money(f.pricePerHour)}</strong> / oră
           </div>
-          <ArrowUpRight />
+          <span className="reserve-link">
+            {!user || user.role === "Customer"
+              ? "Rezervă acum"
+              : "Vezi programul"}{" "}
+            <ArrowUpRight size={17} />
+          </span>
         </div>
       </div>
     </Link>
