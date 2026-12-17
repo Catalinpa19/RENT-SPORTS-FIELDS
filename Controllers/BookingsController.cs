@@ -17,7 +17,9 @@ public class BookingsController : ControllerBase
     private readonly AppDbContext _context;
     private readonly ICurrentUserService _currentUser;
 
-    public BookingsController(AppDbContext context, ICurrentUserService currentUser)
+    public BookingsController(
+        AppDbContext context,
+        ICurrentUserService currentUser)
     {
         _context = context;
         _currentUser = currentUser;
@@ -82,25 +84,32 @@ public class BookingsController : ControllerBase
 
     [HttpPost]
     [Authorize(Roles = "Customer")]
-    public async Task<ActionResult<BookingDto>> CreateBooking(CreateBookingDto dto)
+    public async Task<ActionResult<BookingDto>> CreateBooking(
+        CreateBookingDto dto)
     {
         if (!BookingRules.HasValidInterval(dto.StartsAt, dto.EndsAt))
+        {
             return BadRequest(new
             {
                 message = "The end time must be after the start time."
             });
+        }
 
         if (!BookingRules.UsesUtc(dto.StartsAt, dto.EndsAt))
+        {
             return BadRequest(new
             {
                 message = "Booking dates must be provided in UTC."
             });
+        }
 
         if (!BookingRules.StartsInFuture(dto.StartsAt, DateTime.UtcNow))
+        {
             return BadRequest(new
             {
                 message = "Bookings must start in the future."
             });
+        }
 
         await using var transaction =
             await _context.Database.BeginTransactionAsync();
@@ -112,22 +121,26 @@ public class BookingsController : ControllerBase
             .AnyAsync(f => f.Id == dto.FieldId);
 
         if (!fieldExists)
-            return BadRequest(new { message = "Field does not exist." });
+        {
+            return BadRequest(new
+            {
+                message = "Field does not exist."
+            });
+        }
 
         var hasConflict = await _context.Bookings.AnyAsync(b =>
             b.FieldId == dto.FieldId &&
             b.Status != BookingStatus.Cancelled &&
-            BookingRules.Overlaps(
-                b.StartsAt,
-                b.EndsAt,
-                dto.StartsAt,
-                dto.EndsAt));
+            b.StartsAt < dto.EndsAt &&
+            b.EndsAt > dto.StartsAt);
 
         if (hasConflict)
+        {
             return Conflict(new
             {
                 message = "This field is already booked during the selected time."
             });
+        }
 
         var booking = new Booking
         {
@@ -140,8 +153,8 @@ public class BookingsController : ControllerBase
         };
 
         _context.Bookings.Add(booking);
-        await _context.SaveChangesAsync();
 
+        await _context.SaveChangesAsync();
         await transaction.CommitAsync();
 
         var result = await ProjectBookings(
@@ -168,7 +181,12 @@ public class BookingsController : ControllerBase
             .FirstOrDefaultAsync(b => b.Id == id);
 
         if (booking == null)
-            return NotFound(new { message = "Booking not found." });
+        {
+            return NotFound(new
+            {
+                message = "Booking not found."
+            });
+        }
 
         await _context.Database.ExecuteSqlInterpolatedAsync(
             $"SELECT pg_advisory_xact_lock({booking.FieldId})");
@@ -178,31 +196,35 @@ public class BookingsController : ControllerBase
 
         if (_currentUser.IsInRole("Owner") &&
             booking.Field.OwnerId != CurrentUserId)
+        {
             return Forbid();
+        }
 
         if (booking.Status != BookingStatus.Pending)
+        {
             return BadRequest(new
             {
                 message = "Only pending bookings can be confirmed."
             });
+        }
 
         var conflict = await _context.Bookings.AnyAsync(b =>
             b.Id != booking.Id &&
             b.FieldId == booking.FieldId &&
             b.Status == BookingStatus.Confirmed &&
-            BookingRules.Overlaps(
-                b.StartsAt,
-                b.EndsAt,
-                booking.StartsAt,
-                booking.EndsAt));
+            b.StartsAt < booking.EndsAt &&
+            b.EndsAt > booking.StartsAt);
 
         if (conflict)
+        {
             return Conflict(new
             {
                 message = "Another confirmed booking overlaps this time."
             });
+        }
 
         booking.Status = BookingStatus.Confirmed;
+
         await _context.SaveChangesAsync();
         await transaction.CommitAsync();
 
@@ -218,19 +240,29 @@ public class BookingsController : ControllerBase
             .FirstOrDefaultAsync(b => b.Id == id);
 
         if (booking == null)
-            return NotFound(new { message = "Booking not found." });
+        {
+            return NotFound(new
+            {
+                message = "Booking not found."
+            });
+        }
 
         if (_currentUser.IsInRole("Owner") &&
             booking.Field.OwnerId != CurrentUserId)
+        {
             return Forbid();
+        }
 
         if (booking.Status != BookingStatus.Pending)
+        {
             return BadRequest(new
             {
                 message = "Only pending bookings can be rejected."
             });
+        }
 
         booking.Status = BookingStatus.Cancelled;
+
         await _context.SaveChangesAsync();
 
         return NoContent();
@@ -243,19 +275,29 @@ public class BookingsController : ControllerBase
         var booking = await _context.Bookings.FindAsync(id);
 
         if (booking == null)
-            return NotFound(new { message = "Booking not found." });
+        {
+            return NotFound(new
+            {
+                message = "Booking not found."
+            });
+        }
 
         if (_currentUser.IsInRole("Customer") &&
             booking.CustomerId != CurrentUserId)
+        {
             return Forbid();
+        }
 
         if (booking.Status == BookingStatus.Cancelled)
+        {
             return BadRequest(new
             {
                 message = "This booking is already cancelled."
             });
+        }
 
         booking.Status = BookingStatus.Cancelled;
+
         await _context.SaveChangesAsync();
 
         return NoContent();
