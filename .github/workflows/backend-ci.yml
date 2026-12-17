@@ -1,0 +1,35 @@
+name: Backend CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Restore API
+        run: dotnet restore SportBook.Api.csproj
+
+      - name: Build API
+        run: dotnet build SportBook.Api.csproj --configuration Release --no-restore
+
+      - name: Restore tests
+        run: dotnet restore tests/SportBook.Api.Tests/SportBook.Api.Tests.csproj
+
+      - name: Run unit tests
+        run: dotnet test tests/SportBook.Api.Tests/SportBook.Api.Tests.csproj --configuration Release --no-restore --verbosity normal

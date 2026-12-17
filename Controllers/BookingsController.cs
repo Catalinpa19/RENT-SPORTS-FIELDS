@@ -84,20 +84,19 @@ public class BookingsController : ControllerBase
     [Authorize(Roles = "Customer")]
     public async Task<ActionResult<BookingDto>> CreateBooking(CreateBookingDto dto)
     {
-        if (dto.StartsAt >= dto.EndsAt)
+        if (!BookingRules.HasValidInterval(dto.StartsAt, dto.EndsAt))
             return BadRequest(new
             {
                 message = "The end time must be after the start time."
             });
 
-        if (dto.StartsAt.Kind != DateTimeKind.Utc ||
-            dto.EndsAt.Kind != DateTimeKind.Utc)
+        if (!BookingRules.UsesUtc(dto.StartsAt, dto.EndsAt))
             return BadRequest(new
             {
                 message = "Booking dates must be provided in UTC."
             });
 
-        if (dto.StartsAt <= DateTime.UtcNow)
+        if (!BookingRules.StartsInFuture(dto.StartsAt, DateTime.UtcNow))
             return BadRequest(new
             {
                 message = "Bookings must start in the future."
@@ -118,8 +117,11 @@ public class BookingsController : ControllerBase
         var hasConflict = await _context.Bookings.AnyAsync(b =>
             b.FieldId == dto.FieldId &&
             b.Status != BookingStatus.Cancelled &&
-            b.StartsAt < dto.EndsAt &&
-            b.EndsAt > dto.StartsAt);
+            BookingRules.Overlaps(
+                b.StartsAt,
+                b.EndsAt,
+                dto.StartsAt,
+                dto.EndsAt));
 
         if (hasConflict)
             return Conflict(new
@@ -188,8 +190,11 @@ public class BookingsController : ControllerBase
             b.Id != booking.Id &&
             b.FieldId == booking.FieldId &&
             b.Status == BookingStatus.Confirmed &&
-            b.StartsAt < booking.EndsAt &&
-            b.EndsAt > booking.StartsAt);
+            BookingRules.Overlaps(
+                b.StartsAt,
+                b.EndsAt,
+                booking.StartsAt,
+                booking.EndsAt));
 
         if (conflict)
             return Conflict(new
