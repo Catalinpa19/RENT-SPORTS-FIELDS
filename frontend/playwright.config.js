@@ -16,7 +16,7 @@ export default {
       command: "npm run dev -- --port 5183 --strictPort",
       reuseExistingServer: true,
       port: 5183,
-      env: { VITE_DEMO: "false" },
+      env: { VITE_DEMO: "false", VITE_TURNSTILE_SITE_KEY: "mock" },
     },
   ],
 };
