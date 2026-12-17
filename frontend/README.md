@@ -1,6 +1,6 @@
 # SportBook frontend
 
-Run `npm ci` and `npm run dev` from this folder with Node 22.12+ or 24+. Open the URL printed by Vite.
+Run `npm ci` and `npm run dev` from this folder with Node 22.19+ or 24+. Open the URL printed by Vite.
 
 Development defaults to a local demo. On **Autentificare**, select Client, Proprietar or Administrator. Use fictitious data only. Registration and changes are stored in the current tab's session storage. Close the tab to reset the demo.
 
@@ -11,14 +11,14 @@ Create `.env.local` here and restart Vite.
 ```dotenv
 VITE_DEMO=false
 VITE_API_URL=http://localhost:5271
-VITE_INCLUDE_CUSTOMER_ID=false
+VITE_TURNSTILE_SITE_KEY=your-public-site-key
 ```
 
 Vite proxies /api in development. Production builds default to same-origin /api unless VITE_API_URL is set. Configure CORS for a separate origin and rewrite SPA routes to index.html. VITE variables are public. Keep secrets on the server.
 
-The default booking payload uses fieldId, startsAt, endsAt and notes. Dates are entered in browser local time and sent in UTC. Set VITE_INCLUDE_CUSTOMER_ID=true for the current CreateBookingDto if required. The server must validate identity from the JWT, check ownership and roles, and restrict returned records. Client-side filtering only controls presentation.
+The default booking payload uses fieldId, startsAt, endsAt and notes. Dates are entered in browser local time and sent in UTC. The API derives identity from the JWT and restricts results by role.
 
-Field writes use numeric SportType values matching the current ASP.NET configuration. Field reads use sport names. Bookings accept numeric or named status values. Currency is RON. Admin user listing is isolated in src/services/adminService.js until an endpoint exists. Only cancellation is supported for booking changes.
+Field writes use numeric SportType values matching the current ASP.NET configuration. Field reads use sport names. Bookings accept numeric or named status values. Currency is RON. The admin directory, owner approval and rejection, customer cancellation, private image uploads and Stripe Checkout use the API. See the [project setup](../README.md) for credentials and hosting.
 
 ## Checks
 
